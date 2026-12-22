@@ -124,14 +124,14 @@ class $modify(HitboxPlayLayer, PlayLayer) {
         int m_threshold = 128;
     };
 
-    bool init(GJGameLevel* level, bool useReplay, bool dontCreateObjects) {
+    bool init(GJGameLevel* level, bool dontCreateObjects) {
         s_masks.clear();
         m_fields->m_enabled = Mod::get()->getSettingValue<bool>("enabled");
         m_fields->m_threshold = static_cast<int>(
             Mod::get()->getSettingValue<int64_t>("alpha-threshold")
         );
 
-        if (!PlayLayer::init(level, useReplay, dontCreateObjects)) return false;
+        if (!PlayLayer::init(level, dontCreateObjects)) return false;
 
         // Changed hitboxes must not earn real progress.
         if (m_fields->m_enabled) m_isTestMode = true;
