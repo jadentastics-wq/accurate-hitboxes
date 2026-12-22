@@ -1,0 +1,28 @@
+{
+    "geode": "6.1.0",
+    "gd": {
+        "win": "2.2091",
+        "android": "2.2091"
+    },
+    "version": "v1.0.0",
+    "id": "jadentastics.accurate-hitboxes",
+    "name": "Accurate Hitboxes",
+    "developer": "jadentastics",
+    "description": "Spikes and saws only kill you when you actually touch them.",
+    "settings": {
+        "enabled": {
+            "type": "bool",
+            "name": "Accurate Hazards",
+            "description": "Hazard hitboxes follow the visible pixels. Progress is not saved while this is on. Restart the level after changing.",
+            "default": true
+        },
+        "alpha-threshold": {
+            "type": "int",
+            "name": "Pixel Solidness",
+            "description": "How solid a pixel must be to count. Higher ignores more soft edges.",
+            "default": 128,
+            "min": 1,
+            "max": 255
+        }
+    }
+}
