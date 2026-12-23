@@ -1,6 +1,7 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
+#include <Geode/modify/EditorUI.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -206,5 +207,90 @@ class $modify(HitboxGameLayer, GJBaseGameLayer) {
             static_cast<HitboxPlayLayer*>(playLayer)->checkPixels(player);
         }
         return result;
+    }
+};
+
+namespace {
+    // Fills the solid pixels of a sprite, one short strip at a time.
+    void drawMask(CCDrawNode* draw, CCSprite* sprite, Mask const& mask, GameObject* owner) {
+        auto toLevel = sprite->nodeToParentTransform();
+        if (sprite != owner && sprite->getParent() == owner) {
+            toLevel = CCAffineTransformConcat(toLevel, owner->nodeToParentTransform());
+        }
+        auto size = sprite->getContentSize();
+        float ppp = mask.pixelsPerPoint;
+        constexpr int step = 2;
+
+        for (int py = 0; py < mask.height; py += step) {
+            int start = -1;
+            for (int px = 0; px <= mask.width; px++) {
+                bool on = px < mask.width && mask.solid[py * mask.width + px];
+                if (on && start < 0) start = px;
+                if (on || start < 0) continue;
+
+                float x0 = start / ppp;
+                float x1 = px / ppp;
+                float y0 = (mask.height - std::min(py + step, mask.height)) / ppp;
+                float y1 = (mask.height - py) / ppp;
+                if (sprite->isFlipX()) { x0 = size.width - x0; x1 = size.width - x1; }
+                if (sprite->isFlipY()) { y0 = size.height - y0; y1 = size.height - y1; }
+
+                CCPoint quad[4] = {
+                    CCPointApplyAffineTransform({x0, y0}, toLevel),
+                    CCPointApplyAffineTransform({x1, y0}, toLevel),
+                    CCPointApplyAffineTransform({x1, y1}, toLevel),
+                    CCPointApplyAffineTransform({x0, y1}, toLevel)
+                };
+                draw->drawPolygon(quad, 4, {1.f, 0.f, 0.f, 0.45f}, 0.f, {0.f, 0.f, 0.f, 0.f});
+                start = -1;
+            }
+        }
+    }
+}
+
+class $modify(HitboxEditorUI, EditorUI) {
+    struct Fields {
+        CCDrawNode* m_draw = nullptr;
+    };
+
+    bool init(LevelEditorLayer* editorLayer) {
+        if (!EditorUI::init(editorLayer)) return false;
+        if (!Mod::get()->getSettingValue<bool>("enabled")) return true;
+
+        auto draw = CCDrawNode::create();
+        editorLayer->m_objectLayer->addChild(draw, 10000);
+        m_fields->m_draw = draw;
+        this->schedule(schedule_selector(HitboxEditorUI::redrawHitboxes), 0.1f);
+        return true;
+    }
+
+    void redrawHitboxes(float) {
+        auto draw = m_fields->m_draw;
+        if (!draw || !m_editorLayer || !m_editorLayer->m_objects) return;
+        draw->clear();
+
+        int threshold = static_cast<int>(
+            Mod::get()->getSettingValue<int64_t>("alpha-threshold")
+        );
+        auto screen = CCDirector::get()->getWinSize();
+        int drawn = 0;
+
+        for (auto object : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
+            if (object->m_objectType != GameObjectType::Hazard || !object->getParent()) continue;
+
+            // Only draw what is on screen, to limit lag.
+            auto p = object->getParent()->convertToWorldSpace(object->getPosition());
+            if (p.x < -50 || p.y < -50 || p.x > screen.width + 50 || p.y > screen.height + 50) continue;
+
+            if (auto body = getMask(object, threshold)) {
+                drawMask(draw, object, *body, object);
+            }
+            if (object->m_colorSprite) {
+                if (auto detail = getMask(object->m_colorSprite, threshold)) {
+                    drawMask(draw, object->m_colorSprite, *detail, object);
+                }
+            }
+            if (++drawn >= 300) break;
+        }
     }
 };
