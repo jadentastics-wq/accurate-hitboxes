@@ -51,15 +51,18 @@ static bool isSpike(GameObject* object) {
 
 static std::array<CCPoint, 3> spikeShape(GameObject* object) {
     auto size = object->getContentSize();
-    auto t = object->nodeToParentTransform();
-    bool flip = object->isFlipY();
-    float base = flip ? size.height : 0.f;
-    float tip = flip ? 0.f : size.height;
-    return {
-        CCPointApplyAffineTransform(ccp(0, base), t),
-        CCPointApplyAffineTransform(ccp(size.width, base), t),
-        CCPointApplyAffineTransform(ccp(size.width / 2, tip), t)
+    float halfW = size.width * std::abs(object->getScaleX()) / 2.f;
+    float halfH = size.height * std::abs(object->getScaleY()) / 2.f;
+    float up = object->m_isFlipY ? -1.f : 1.f; // upside down spikes point down
+
+    float angle = CC_DEGREES_TO_RADIANS(object->getRotation()); // clockwise
+    float cs = std::cos(angle), sn = std::sin(angle);
+    CCPoint center = object->getPosition();
+    auto place = [&](float x, float y) {
+        return center + ccp(x * cs + y * sn, -x * sn + y * cs);
     };
+
+    return { place(-halfW, -halfH * up), place(halfW, -halfH * up), place(0.f, halfH * up) };
 }
 
 static bool touchesShape(PlayerObject* player, GameObject* object) {
