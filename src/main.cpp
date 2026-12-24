@@ -50,8 +50,8 @@ static bool isSpike(GameObject* object) {
 }
 
 // 1.0 = as big as the picture, lower = smaller hitbox
-constexpr float SPIKE_SIZE = .65f;  // height
-constexpr float SPIKE_WIDTH = .85f; // higher = fatter
+constexpr float SPIKE_SIZE = 1.f;  // height
+constexpr float SPIKE_WIDTH = 1.f; // higher = fatter
 
 static std::array<CCPoint, 3> spikeShape(GameObject* object) {
     auto size = object->getContentSize();
