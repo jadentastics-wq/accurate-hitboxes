@@ -92,12 +92,12 @@ class $modify(GJBaseGameLayer) {
         return result;
     }
 
-    // also draw the new shapes (yellow) when Show Hitboxes is on
+    // also draw the new shapes (red) when Show Hitboxes is on
     void updateDebugDraw() {
         GJBaseGameLayer::updateDebugDraw();
         if (!PlayLayer::get() || !m_player1 || !m_debugDrawNode || !m_debugDrawNode->isVisible()) return;
 
-        auto color = ccc4f(1, 1, 0, 1);
+        auto color = ccc4f(1, 0, 0, 1);
         float px = m_player1->getPositionX();
         for (auto object : CCArrayExt<GameObject*>(m_objects)) {
             if (std::abs(object->getPositionX() - px) > 700.f || object->m_isGroupDisabled) continue;
