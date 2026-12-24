@@ -90,13 +90,13 @@ static void drawShapes(CCDrawNode* draw, CCArray* objects, float px, float range
             for (int i = 1; i <= 48; i++) {
                 float angle = i * 6.2831853f / 48;
                 CCPoint next = center + ccp(std::cos(angle) * radius, std::sin(angle) * radius);
-                draw->drawSegment(last, next, .35f, color);
+                draw->drawSegment(last, next, .15f, color);
                 last = next;
             }
         } else if (isSpike(object)) {
             auto tri = spikeShape(object);
             for (int i = 0; i < 3; i++) {
-                draw->drawSegment(tri[i], tri[(i + 1) % 3], .35f, color);
+                draw->drawSegment(tri[i], tri[(i + 1) % 3], .15f, color);
             }
         }
     }
