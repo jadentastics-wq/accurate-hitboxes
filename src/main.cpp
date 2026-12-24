@@ -86,12 +86,48 @@ static bool touchesShape(PlayerObject* player, GameObject* object) {
     return isSpike(object) && hitsTriangle(r, spikeShape(object));
 }
 
+static bool isOrbOrPortal(GameObject* object) {
+    switch (object->m_objectID) {
+        // orbs
+        case 36: case 84: case 141: case 1022: case 1330: case 1333:
+        case 1594: case 1704: case 1751: case 3004: case 3027:
+        // gravity, gamemode, mirror, size, dual, teleport and speed portals
+        case 10: case 11: case 12: case 13: case 45: case 46: case 47:
+        case 99: case 101: case 111: case 200: case 201: case 202: case 203:
+        case 286: case 287: case 660: case 745: case 747: case 1331:
+        case 1334: case 1933: case 2926:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// does the player's square touch the oval (a circle for orbs) inside this hitbox?
+static bool touchesOval(CCRect const& player, CCRect const& box) {
+    CCPoint c = ccp(box.getMidX(), box.getMidY());
+    float rx = std::max(box.size.width / 2.f, .1f), ry = std::max(box.size.height / 2.f, .1f);
+    float dx = (c.x - std::clamp(c.x, player.getMinX(), player.getMaxX())) / rx;
+    float dy = (c.y - std::clamp(c.y, player.getMinY(), player.getMaxY())) / ry;
+    return dx * dx + dy * dy <= 1.f;
+}
+
 static void drawShapes(CCDrawNode* draw, CCArray* objects, float px, float range) {
     auto color = ccc4f(1, 0, 0, 1);
     for (auto object : CCArrayExt<GameObject*>(objects)) {
         if (std::abs(object->getPositionX() - px) > range || object->m_isGroupDisabled) continue;
 
-        if (object->m_objectRadius > 0.f && isHazard(object)) {
+        if (isOrbOrPortal(object)) { // cyan ovals
+            CCRect box = object->getObjectRect();
+            CCPoint center = ccp(box.getMidX(), box.getMidY());
+            CCPoint last = center + ccp(box.size.width / 2, 0);
+            for (int i = 1; i <= 48; i++) {
+                float angle = i * 6.2831853f / 48;
+                CCPoint next = center + ccp(std::cos(angle) * box.size.width / 2,
+                    std::sin(angle) * box.size.height / 2);
+                draw->drawSegment(last, next, .15f, ccc4f(0, 1, 1, 1));
+                last = next;
+            }
+        } else if (object->m_objectRadius > 0.f && isHazard(object)) {
             float radius = sawRadius(object);
             CCPoint center = object->getPosition();
             CCPoint last = center + ccp(radius, 0);
@@ -125,6 +161,15 @@ class $modify(GJBaseGameLayer) {
             }
         }
         return result;
+    }
+
+    // orbs and portals only work when you touch their round shape
+    bool canBeActivatedByPlayer(PlayerObject* player, EffectGameObject* object) {
+        if (PlayLayer::get() && player && object && isOrbOrPortal(object) &&
+            !touchesOval(player->getObjectRect(), object->getObjectRect())) {
+            return false;
+        }
+        return GJBaseGameLayer::canBeActivatedByPlayer(player, object);
     }
 
     // also draw the new shapes (red) when Show Hitboxes is on
