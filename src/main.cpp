@@ -1,6 +1,5 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
-#include <Geode/modify/LevelEditorLayer.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -122,47 +121,12 @@ class $modify(GJBaseGameLayer) {
     // also draw the new shapes (red) when Show Hitboxes is on
     void updateDebugDraw() {
         GJBaseGameLayer::updateDebugDraw();
-        if (!PlayLayer::get() || !m_player1 || !m_debugDrawNode || !m_debugDrawNode->isVisible()) return;
+        if (!m_objectLayer || !m_debugDrawNode || !m_debugDrawNode->isVisible()) return;
 
-        drawShapes(m_debugDrawNode, m_objects, m_player1->getPositionX(), 700.f);
-    }
-};
-
-// keeps the outlines up to date while you edit
-class EditorHitboxes : public CCNode {
-    LevelEditorLayer* m_editor = nullptr;
-    CCDrawNode* m_draw = nullptr;
-
-public:
-    static EditorHitboxes* create(LevelEditorLayer* editor) {
-        auto node = new EditorHitboxes();
-        if (node->init()) {
-            node->autorelease();
-            node->m_editor = editor;
-            node->m_draw = CCDrawNode::create();
-            node->m_draw->setBlendFunc({ GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA });
-            node->addChild(node->m_draw);
-            node->scheduleUpdate();
-            return node;
-        }
-        delete node;
-        return nullptr;
-    }
-
-    void update(float) override {
-        m_draw->clear();
-        auto layer = m_editor->m_objectLayer;
+        // centre on what the camera sees, in levels and in the editor
         auto screen = CCDirector::get()->getWinSize();
-        float x = layer->convertToNodeSpace(ccp(screen.width / 2, screen.height / 2)).x;
-        float range = screen.width / std::max(layer->getScale(), .1f);
-        drawShapes(m_draw, m_editor->m_objects, x, range);
-    }
-};
-
-class $modify(LevelEditorLayer) {
-    bool init(GJGameLevel* level, bool noUI) {
-        if (!LevelEditorLayer::init(level, noUI)) return false;
-        if (auto node = EditorHitboxes::create(this)) m_objectLayer->addChild(node, 1500);
-        return true;
+        float x = m_objectLayer->convertToNodeSpace(ccp(screen.width / 2, screen.height / 2)).x;
+        float range = screen.width / std::max(m_objectLayer->getScale(), .1f);
+        drawShapes(m_debugDrawNode, m_objects, x, range);
     }
 };
