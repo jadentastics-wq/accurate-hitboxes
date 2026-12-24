@@ -49,11 +49,17 @@ static bool isSpike(GameObject* object) {
     return id == 8 || id == 39 || id == 103 || id == 392;
 }
 
+// 1.0 = as big as the picture, lower = smaller hitbox
+constexpr float SPIKE_SIZE = .65f;  // height
+constexpr float SPIKE_WIDTH = .85f; // higher = fatter
+
 static std::array<CCPoint, 3> spikeShape(GameObject* object) {
     auto size = object->getContentSize();
-    float halfW = size.width * std::abs(object->getScaleX()) / 2.f;
-    float halfH = size.height * std::abs(object->getScaleY()) / 2.f;
-    float up = object->m_isFlipY ? -1.f : 1.f; // upside down spikes point down
+    float halfW = size.width * std::abs(object->getScaleX()) / 2.f * SPIKE_WIDTH;
+    float halfH = size.height * std::abs(object->getScaleY()) / 2.f * SPIKE_SIZE;
+    // the game can mark a flip in more than one place
+    bool flipped = object->m_isFlipY || object->isFlipY() || object->getScaleY() < 0.f;
+    float up = flipped ? -1.f : 1.f; // upside down spikes point down
 
     float angle = CC_DEGREES_TO_RADIANS(object->getRotation()); // clockwise
     float cs = std::cos(angle), sn = std::sin(angle);
