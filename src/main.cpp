@@ -1,5 +1,6 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
+#include <Geode/modify/LevelEditorLayer.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -40,7 +41,8 @@ static bool isHazard(GameObject* object) {
 static float sawRadius(GameObject* object) {
     auto size = object->getContentSize();
     float scale = std::max(std::abs(object->getScaleX()), std::abs(object->getScaleY()));
-    return std::min(size.width, size.height) * scale * .45f;
+    float width = std::min(size.width, size.height);
+    return width * scale * (width >= 60.f ? .5f : .45f); // big saws reach the edge
 }
 
 static bool isSpike(GameObject* object) {
@@ -76,6 +78,30 @@ static bool touchesShape(PlayerObject* player, GameObject* object) {
     return isSpike(object) && hitsTriangle(r, spikeShape(object));
 }
 
+static void drawShapes(CCDrawNode* draw, CCArray* objects, float px, float range) {
+    auto color = ccc4f(1, 0, 0, 1);
+    for (auto object : CCArrayExt<GameObject*>(objects)) {
+        if (std::abs(object->getPositionX() - px) > range || object->m_isGroupDisabled) continue;
+
+        if (object->m_objectRadius > 0.f && isHazard(object)) {
+            float radius = sawRadius(object);
+            CCPoint center = object->getPosition();
+            CCPoint last = center + ccp(radius, 0);
+            for (int i = 1; i <= 48; i++) {
+                float angle = i * 6.2831853f / 48;
+                CCPoint next = center + ccp(std::cos(angle) * radius, std::sin(angle) * radius);
+                draw->drawSegment(last, next, .35f, color);
+                last = next;
+            }
+        } else if (isSpike(object)) {
+            auto tri = spikeShape(object);
+            for (int i = 0; i < 3; i++) {
+                draw->drawSegment(tri[i], tri[(i + 1) % 3], .35f, color);
+            }
+        }
+    }
+}
+
 class $modify(GJBaseGameLayer) {
     int checkCollisions(PlayerObject* player, float dt, bool ignoreDamage) {
         int result = GJBaseGameLayer::checkCollisions(player, dt, ignoreDamage);
@@ -83,7 +109,8 @@ class $modify(GJBaseGameLayer) {
 
         float px = player->getPositionX();
         for (auto object : CCArrayExt<GameObject*>(m_objects)) {
-            if (std::abs(object->getPositionX() - px) > 200.f || object->m_isGroupDisabled) continue;
+            float reach = 200.f + (object->m_objectRadius > 0.f ? sawRadius(object) : 0.f);
+            if (std::abs(object->getPositionX() - px) > reach || object->m_isGroupDisabled) continue;
             if (touchesShape(player, object)) {
                 this->destroyPlayer(player, object);
                 break;
@@ -97,27 +124,45 @@ class $modify(GJBaseGameLayer) {
         GJBaseGameLayer::updateDebugDraw();
         if (!PlayLayer::get() || !m_player1 || !m_debugDrawNode || !m_debugDrawNode->isVisible()) return;
 
-        auto color = ccc4f(1, 0, 0, 1);
-        float px = m_player1->getPositionX();
-        for (auto object : CCArrayExt<GameObject*>(m_objects)) {
-            if (std::abs(object->getPositionX() - px) > 700.f || object->m_isGroupDisabled) continue;
+        drawShapes(m_debugDrawNode, m_objects, m_player1->getPositionX(), 700.f);
+    }
+};
 
-            if (object->m_objectRadius > 0.f && isHazard(object)) {
-                float radius = sawRadius(object);
-                CCPoint center = object->getPosition();
-                CCPoint last = center + ccp(radius, 0);
-                for (int i = 1; i <= 48; i++) {
-                    float angle = i * 6.2831853f / 48;
-                    CCPoint next = center + ccp(std::cos(angle) * radius, std::sin(angle) * radius);
-                    m_debugDrawNode->drawSegment(last, next, .35f, color);
-                    last = next;
-                }
-            } else if (isSpike(object)) {
-                auto tri = spikeShape(object);
-                for (int i = 0; i < 3; i++) {
-                    m_debugDrawNode->drawSegment(tri[i], tri[(i + 1) % 3], .35f, color);
-                }
-            }
+// keeps the outlines up to date while you edit
+class EditorHitboxes : public CCNode {
+    LevelEditorLayer* m_editor = nullptr;
+    CCDrawNode* m_draw = nullptr;
+
+public:
+    static EditorHitboxes* create(LevelEditorLayer* editor) {
+        auto node = new EditorHitboxes();
+        if (node->init()) {
+            node->autorelease();
+            node->m_editor = editor;
+            node->m_draw = CCDrawNode::create();
+            node->m_draw->setBlendFunc({ GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA });
+            node->addChild(node->m_draw);
+            node->scheduleUpdate();
+            return node;
         }
+        delete node;
+        return nullptr;
+    }
+
+    void update(float) override {
+        m_draw->clear();
+        auto layer = m_editor->m_objectLayer;
+        auto screen = CCDirector::get()->getWinSize();
+        float x = layer->convertToNodeSpace(ccp(screen.width / 2, screen.height / 2)).x;
+        float range = screen.width / std::max(layer->getScale(), .1f);
+        drawShapes(m_draw, m_editor->m_objects, x, range);
+    }
+};
+
+class $modify(LevelEditorLayer) {
+    bool init(GJGameLevel* level, bool noUI) {
+        if (!LevelEditorLayer::init(level, noUI)) return false;
+        if (auto node = EditorHitboxes::create(this)) m_objectLayer->addChild(node, 1500);
+        return true;
     }
 };
