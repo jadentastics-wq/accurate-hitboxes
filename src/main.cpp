@@ -1,67 +1,123 @@
 #include <Geode/Geode.hpp>
-#include <Geode/modify/PlayLayer.hpp>
+#include <Geode/modify/GJBaseGameLayer.hpp>
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 using namespace geode::prelude;
 
-static void outlineRect(CCDrawNode* draw, CCRect const& r, ccColor4F const& color) {
-    CCPoint a = ccp(r.getMinX(), r.getMinY()), b = ccp(r.getMaxX(), r.getMinY());
-    CCPoint c = ccp(r.getMaxX(), r.getMaxY()), d = ccp(r.getMinX(), r.getMaxY());
-    draw->drawSegment(a, b, .35f, color);
-    draw->drawSegment(b, c, .35f, color);
-    draw->drawSegment(c, d, .35f, color);
-    draw->drawSegment(d, a, .35f, color);
-}
-
-static void outlineCircle(CCDrawNode* draw, CCPoint center, float radius, ccColor4F const& color) {
-    constexpr int STEPS = 48;
-    CCPoint last = center + ccp(radius, 0);
-    for (int i = 1; i <= STEPS; i++) {
-        float angle = i * 6.2831853f / STEPS;
-        CCPoint next = center + ccp(std::cos(angle) * radius, std::sin(angle) * radius);
-        draw->drawSegment(last, next, .35f, color);
-        last = next;
-    }
-}
-
-class $modify(HitboxLayer, PlayLayer) {
-    struct Fields {
-        CCDrawNode* draw = nullptr;
+// does the player's square overlap this triangle?
+static bool hitsTriangle(CCRect const& r, std::array<CCPoint, 3> const& tri) {
+    std::array<CCPoint, 4> box = {
+        ccp(r.getMinX(), r.getMinY()), ccp(r.getMaxX(), r.getMinY()),
+        ccp(r.getMaxX(), r.getMaxY()), ccp(r.getMinX(), r.getMaxY())
     };
-
-    void postUpdate(float dt) {
-        PlayLayer::postUpdate(dt);
-        if (!m_objectLayer || !m_player1) return;
-
-        auto& draw = m_fields->draw;
-        if (!draw) {
-            draw = CCDrawNode::create();
-            draw->setBlendFunc({ GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA });
-            m_objectLayer->addChild(draw, 1500);
+    std::array<CCPoint, 5> axes = { ccp(1, 0), ccp(0, 1) };
+    for (int i = 0; i < 3; i++) {
+        CCPoint edge = tri[(i + 1) % 3] - tri[i];
+        axes[i + 2] = ccp(-edge.y, edge.x);
+    }
+    for (auto const& axis : axes) {
+        float a = 1e9f, b = -1e9f, c = 1e9f, d = -1e9f;
+        for (auto const& p : tri) {
+            float v = p.x * axis.x + p.y * axis.y;
+            a = std::min(a, v); b = std::max(b, v);
         }
-        draw->clear();
+        for (auto const& p : box) {
+            float v = p.x * axis.x + p.y * axis.y;
+            c = std::min(c, v); d = std::max(d, v);
+        }
+        if (b <= c || d <= a) return false; // there is a gap
+    }
+    return true;
+}
 
+static bool isHazard(GameObject* object) {
+    return object->m_objectType == GameObjectType::Hazard ||
+        object->m_objectType == GameObjectType::AnimatedHazard;
+}
+
+static float sawRadius(GameObject* object) {
+    auto size = object->getContentSize();
+    float scale = std::max(std::abs(object->getScaleX()), std::abs(object->getScaleY()));
+    return std::min(size.width, size.height) * scale * .45f;
+}
+
+static bool isSpike(GameObject* object) {
+    int id = object->m_objectID;
+    return id == 8 || id == 39 || id == 103 || id == 392;
+}
+
+static std::array<CCPoint, 3> spikeShape(GameObject* object) {
+    auto size = object->getContentSize();
+    auto t = object->nodeToParentTransform();
+    bool flip = object->isFlipY();
+    float base = flip ? size.height : 0.f;
+    float tip = flip ? 0.f : size.height;
+    return {
+        CCPointApplyAffineTransform(ccp(0, base), t),
+        CCPointApplyAffineTransform(ccp(size.width, base), t),
+        CCPointApplyAffineTransform(ccp(size.width / 2, tip), t)
+    };
+}
+
+static bool touchesShape(PlayerObject* player, GameObject* object) {
+    CCRect r = player->getObjectRect();
+
+    if (object->m_objectRadius > 0.f) { // saws: a circle as big as the picture
+        if (!isHazard(object)) return false;
+        float radius = sawRadius(object);
+        CCPoint c = object->getPosition();
+        float dx = c.x - std::clamp(c.x, r.getMinX(), r.getMaxX());
+        float dy = c.y - std::clamp(c.y, r.getMinY(), r.getMaxY());
+        return dx * dx + dy * dy < radius * radius;
+    }
+
+    return isSpike(object) && hitsTriangle(r, spikeShape(object));
+}
+
+class $modify(GJBaseGameLayer) {
+    int checkCollisions(PlayerObject* player, float dt, bool ignoreDamage) {
+        int result = GJBaseGameLayer::checkCollisions(player, dt, ignoreDamage);
+        if (ignoreDamage || !PlayLayer::get() || !player || player->m_isDead) return result;
+
+        float px = player->getPositionX();
+        for (auto object : CCArrayExt<GameObject*>(m_objects)) {
+            if (std::abs(object->getPositionX() - px) > 200.f || object->m_isGroupDisabled) continue;
+            if (touchesShape(player, object)) {
+                this->destroyPlayer(player, object);
+                break;
+            }
+        }
+        return result;
+    }
+
+    // also draw the new shapes (yellow) when Show Hitboxes is on
+    void updateDebugDraw() {
+        GJBaseGameLayer::updateDebugDraw();
+        if (!PlayLayer::get() || !m_player1 || !m_debugDrawNode || !m_debugDrawNode->isVisible()) return;
+
+        auto color = ccc4f(1, 1, 0, 1);
         float px = m_player1->getPositionX();
         for (auto object : CCArrayExt<GameObject*>(m_objects)) {
             if (std::abs(object->getPositionX() - px) > 700.f || object->m_isGroupDisabled) continue;
 
-            auto type = object->m_objectType;
-            bool hazard = type == GameObjectType::Hazard || type == GameObjectType::AnimatedHazard;
-            if (!hazard && type != GameObjectType::Solid) continue;
-
-            ccColor4F color = hazard ? ccc4f(1, 0, 0, 1) : ccc4f(0, .5f, 1, 1);
-            if (object->m_objectRadius > 0.f) { // saws
-                float scale = std::max(std::abs(object->getScaleX()), std::abs(object->getScaleY()));
-                outlineCircle(draw, object->getPosition(), object->m_objectRadius * scale, color);
-            } else {
-                outlineRect(draw, object->getObjectRect(), color);
+            if (object->m_objectRadius > 0.f && isHazard(object)) {
+                float radius = sawRadius(object);
+                CCPoint center = object->getPosition();
+                CCPoint last = center + ccp(radius, 0);
+                for (int i = 1; i <= 48; i++) {
+                    float angle = i * 6.2831853f / 48;
+                    CCPoint next = center + ccp(std::cos(angle) * radius, std::sin(angle) * radius);
+                    m_debugDrawNode->drawSegment(last, next, .35f, color);
+                    last = next;
+                }
+            } else if (isSpike(object)) {
+                auto tri = spikeShape(object);
+                for (int i = 0; i < 3; i++) {
+                    m_debugDrawNode->drawSegment(tri[i], tri[(i + 1) % 3], .35f, color);
+                }
             }
-        }
-
-        outlineRect(draw, m_player1->getObjectRect(), ccc4f(0, 1, 0, 1));
-        if (m_player2 && m_player2->isVisible()) {
-            outlineRect(draw, m_player2->getObjectRect(), ccc4f(0, 1, 0, 1));
         }
     }
 };
